@@ -1,0 +1,706 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="dark" />
+<link rel="icon" href="data:," />
+<title>Blood Donor Map South Florida</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+  :root{
+    --bg:#050203;
+    --panel:#14060a;
+    --panel2:#1d0a10;
+    --ink:#f6e9ec;
+    --muted:#c9a7b0;
+    --blood:#c1121f;
+    --blood-hi:#ff2e3e;
+    --blood-deep:#6d0009;
+    --blood-dark:#3d0006;
+    --line:#4a1420;
+    --gold:#e8b64c;
+    --grey:#8a8f98;
+    --radius:16px;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{
+    margin:0;
+    background:var(--bg);
+    color:var(--ink);
+    font-family:"Avenir Next","Trebuchet MS",Verdana,system-ui,sans-serif;
+    padding-bottom:max(env(safe-area-inset-bottom,0px), var(--bottom-padding,0px));
+    overflow-x:hidden;
+  }
+  button,[role="button"],select,summary,input:not([type="checkbox"],[type="radio"]){min-height:2.25rem}
+  a{color:#ff8a94}
+
+  /* ---------- Animated liquid blood backdrop ---------- */
+  .blood-field{position:fixed;inset:0;z-index:0;pointer-events:none;overflow:hidden;background:radial-gradient(1200px 700px at 70% -10%, #2a0208 0%, #050203 55%)}
+  .blob{position:absolute;border-radius:50%;filter:blur(46px);opacity:.55;mix-blend-mode:screen}
+  .blob.b1{width:520px;height:520px;left:-140px;top:-160px;background:radial-gradient(circle at 35% 35%, #e01a2b, #5c000a 70%);animation:drift1 26s ease-in-out infinite alternate}
+  .blob.b2{width:420px;height:420px;right:-120px;top:12%;background:radial-gradient(circle at 40% 40%, #b30d1e, #40000a 72%);animation:drift2 32s ease-in-out infinite alternate}
+  .blob.b3{width:360px;height:360px;left:34%;bottom:-180px;background:radial-gradient(circle at 40% 35%, #8f0a18, #2b0006 72%);animation:drift1 38s ease-in-out infinite alternate-reverse}
+  @keyframes drift1{from{transform:translate(0,0) scale(1)}to{transform:translate(90px,60px) scale(1.18)}}
+  @keyframes drift2{from{transform:translate(0,0) scale(1.1)}to{transform:translate(-80px,90px) scale(.92)}}
+
+  .wrap{position:relative;z-index:1;max-width:1180px;margin:0 auto;padding:0 16px 56px}
+
+  /* ---------- Hero ---------- */
+  header.hero{padding:44px 8px 8px;text-align:center;position:relative}
+  .drop-mark{width:54px;height:54px;margin:0 auto 10px;position:relative}
+  .drop-mark::before{
+    content:"";position:absolute;inset:0;
+    background:radial-gradient(circle at 32% 28%, #ff6b76, var(--blood) 46%, var(--blood-deep) 100%);
+    border-radius:0 50% 50% 50%;transform:rotate(45deg);
+    box-shadow:0 10px 28px rgba(193,18,31,.55), inset 0 0 14px rgba(0,0,0,.45);
+    animation:pulseDrop 3.2s ease-in-out infinite;
+  }
+  .drop-mark::after{content:"";position:absolute;left:13px;top:12px;width:12px;height:18px;border-radius:50%;background:rgba(255,255,255,.5);transform:rotate(24deg)}
+  @keyframes pulseDrop{0%,100%{transform:rotate(45deg) scale(1)}50%{transform:rotate(45deg) scale(1.07)}}
+  h1{
+    margin:0;font-size:clamp(2rem,6vw,3.6rem);line-height:1.04;font-weight:800;letter-spacing:.5px;
+    background:linear-gradient(100deg,#ff5a67,#c1121f 30%,#ff2e3e 52%,#7a000c 78%,#ff5a67);
+    background-size:220% 100%;
+    -webkit-background-clip:text;background-clip:text;color:transparent;
+    animation:flowTitle 7s linear infinite;
+    text-shadow:0 0 0 transparent;
+    filter:drop-shadow(0 4px 14px rgba(193,18,31,.35));
+  }
+  @keyframes flowTitle{from{background-position:0% 0}to{background-position:220% 0}}
+  .hero p{margin:12px auto 0;max-width:640px;color:var(--muted);font-size:1.02rem;line-height:1.55}
+  .hero .counts{margin-top:14px;display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
+  .chip{border:1px solid var(--line);background:rgba(29,10,16,.8);color:var(--ink);border-radius:999px;padding:7px 14px;font-size:.86rem}
+  .chip b{color:#ff8a94}
+
+  /* drips under hero */
+  .drips{position:relative;height:64px;margin:2px auto 0;max-width:900px}
+  .drip{position:absolute;top:0;width:7px;border-radius:0 0 8px 8px;background:linear-gradient(180deg,var(--blood) 0%,var(--blood-hi) 100%);animation:dripFall linear infinite;opacity:.9}
+  .drip::after{content:"";position:absolute;left:50%;bottom:-9px;width:11px;height:14px;transform:translateX(-50%);background:radial-gradient(circle at 35% 30%, #ff7a84, var(--blood) 60%, var(--blood-deep));border-radius:0 50% 50% 50%;rotate:-45deg}
+  @keyframes dripFall{0%{height:6px;opacity:0}12%{opacity:.95}70%{height:44px}100%{height:52px;opacity:0}}
+
+  /* ---------- Map ---------- */
+  .map-shell{margin-top:14px;border:1px solid var(--line);border-radius:20px;overflow:hidden;box-shadow:0 18px 50px rgba(0,0,0,.65), 0 0 0 1px rgba(255,46,62,.06), 0 12px 44px rgba(109,0,9,.35);background:#0b1a2b;position:relative}
+  #map{width:100%;height:540px;background:#0b1a2b}
+  @media (max-width:640px){#map{height:430px}}
+  .map-fallback{display:none;padding:18px;background:var(--panel);color:var(--muted);font-size:.95rem;line-height:1.5}
+  .map-legend{display:flex;gap:14px;flex-wrap:wrap;align-items:center;background:rgba(10,4,6,.92);border-top:1px solid var(--line);padding:10px 14px;font-size:.85rem;color:var(--muted)}
+  .lg{display:inline-flex;align-items:center;gap:7px}
+  .pin-mini{width:14px;height:14px;border-radius:0 50% 50% 50%;transform:rotate(45deg);display:inline-block;box-shadow:inset 0 0 4px rgba(0,0,0,.4)}
+  .pin-mini.red{background:radial-gradient(circle at 32% 30%, #ff6b76, #c1121f 55%, #6d0009)}
+  .pin-mini.clear{background:radial-gradient(circle at 32% 30%, #ffb3ba, #e5384a 55%, #8f0a18)}
+  .pin-mini.grey{background:radial-gradient(circle at 32% 30%, #c9ccd4, #6e7480 60%, #3a3e46)}
+
+  /* Leaflet dark popups */
+  .leaflet-popup-content-wrapper{background:rgba(16,4,8,.96);color:var(--ink);border-radius:12px;border:1px solid var(--line);box-shadow:0 10px 30px rgba(0,0,0,.7)}
+  .leaflet-popup-tip{background:rgba(16,4,8,.96)}
+  .leaflet-popup-content{margin:12px 15px;font-size:.9rem;line-height:1.5;font-family:inherit}
+  .leaflet-popup-content b{color:#ff8a94}
+  .leaflet-popup-content .pp-addr{color:var(--muted)}
+  .leaflet-popup-content a{color:#ff8a94}
+  .leaflet-control-attribution{background:rgba(10,4,6,.75)!important;color:#9a7d84!important;font-size:.65rem!important}
+  .leaflet-control-attribution a{color:#c98a93!important}
+  .leaflet-control-scale-line{background:rgba(10,4,6,.7)!important;color:#f0d9dd!important;border-color:rgba(255,255,255,.35)!important}
+  .city-label{background:rgba(10,20,34,.78);border:1px solid rgba(255,255,255,.22);border-radius:6px;color:#eef4ff;font-size:.74rem;font-weight:600;padding:2px 7px;box-shadow:0 2px 8px rgba(0,0,0,.4)}
+  .city-label::before{border-right-color:rgba(10,20,34,.78)!important}
+
+  /* Blood drop map pins */
+  .blood-pin{position:relative;width:30px;height:30px;animation:bob 2.6s ease-in-out infinite}
+  .blood-pin .drop{position:absolute;inset:2px;border-radius:0 50% 50% 50%;transform:rotate(45deg);border:1.5px solid rgba(255,255,255,.55);box-shadow:0 6px 14px rgba(0,0,0,.55), inset 0 0 8px rgba(0,0,0,.35)}
+  .blood-pin .shine{position:absolute;left:8px;top:7px;width:6px;height:9px;border-radius:50%;background:rgba(255,255,255,.55);transform:rotate(22deg);z-index:2}
+  .blood-pin.paid .drop{background:radial-gradient(circle at 32% 30%, #ff6b76, #c1121f 52%, #6d0009)}
+  .blood-pin.blood .drop{background:radial-gradient(circle at 32% 30%, #ffd9dd, #e5384a 45%, #8f0a18)}
+  .blood-pin.conflict .drop{background:radial-gradient(circle at 32% 30%, #c9ccd4, #6e7480 55%, #33373f)}
+  @keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-5px)}}
+
+  /* ---------- Tabs ---------- */
+  nav.tabs{margin-top:26px;display:flex;gap:8px;flex-wrap:wrap;position:sticky;top:8px;z-index:50;background:rgba(5,2,3,.82);backdrop-filter:blur(8px);padding:8px;border-radius:14px;border:1px solid var(--line)}
+  nav.tabs button{
+    flex:1 1 auto;min-width:100px;cursor:pointer;border:1px solid var(--line);border-radius:10px;
+    background:var(--panel);color:var(--muted);font:inherit;font-weight:700;font-size:.95rem;padding:10px 12px;
+    transition:background .2s,color .2s,border-color .2s;
+  }
+  nav.tabs button:hover{color:var(--ink);border-color:var(--blood)}
+  nav.tabs button[aria-selected="true"]{
+    color:#fff;border-color:var(--blood-hi);
+    background:linear-gradient(160deg,#e01a2b,#8f0a18 60%,#5c000a);
+    box-shadow:0 6px 18px rgba(193,18,31,.4), inset 0 1px 0 rgba(255,255,255,.35);
+  }
+  section.tab{display:none;padding-top:22px}
+  section.tab.active{display:block}
+  section.tab h2{font-size:1.55rem;margin:0 0 6px;color:#ffb3ba}
+  section.tab .lede{color:var(--muted);line-height:1.55;margin:0 0 18px;max-width:760px}
+  h3.sub{margin:26px 0 10px;font-size:1.12rem;color:#ff8a94}
+
+  /* ---------- Cards ---------- */
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:14px}
+  @media (max-width:420px){.grid{grid-template-columns:1fr}}
+  .card{background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--line);border-radius:var(--radius);padding:16px 16px 14px;position:relative;overflow:hidden}
+  .card::before{content:"";position:absolute;top:0;left:0;right:0;height:3px;background:linear-gradient(90deg,transparent,var(--blood),var(--blood-hi),var(--blood),transparent);opacity:.85}
+  .card h3{margin:2px 0 2px;font-size:1.06rem;line-height:1.3}
+  .card .city{color:var(--gold);font-size:.8rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase}
+  .card p{margin:5px 0;font-size:.92rem;line-height:1.5;color:var(--ink)}
+  .card .dim{color:var(--muted)}
+  .card a.tel{color:#ff8a94;text-decoration:none;font-weight:700}
+  .badge{display:inline-block;font-size:.72rem;font-weight:800;letter-spacing:.05em;padding:3px 9px;border-radius:999px;margin:0 6px 6px 0;text-transform:uppercase}
+  .badge.paid{background:#5c000a;color:#ffb3ba;border:1px solid var(--blood)}
+  .badge.unpaid{background:#241016;color:var(--muted);border:1px solid var(--line)}
+  .badge.warn{background:#3a2a05;color:#ffd97a;border:1px solid #8a6d1f}
+  .badge.bad{background:#2b2e35;color:#cfd3da;border:1px solid #565b66}
+  .stars{color:var(--gold);font-weight:700}
+  .note-box{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:16px;line-height:1.6;color:var(--ink)}
+  .note-box p{margin:0 0 10px}.note-box p:last-child{margin-bottom:0}
+  .note-box .dim{color:var(--muted)}
+
+  /* Prices table -> stacked on mobile */
+  table.pay{width:100%;border-collapse:collapse;background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden}
+  table.pay th,table.pay td{padding:12px 14px;text-align:left;font-size:.93rem;line-height:1.5;vertical-align:top;border-bottom:1px solid var(--line)}
+  table.pay th{background:#2a0810;color:#ffb3ba;font-size:.82rem;letter-spacing:.05em;text-transform:uppercase}
+  table.pay tr:last-child td{border-bottom:none}
+  @media (max-width:640px){
+    table.pay,table.pay tbody,table.pay tr,table.pay td{display:block;width:100%}
+    table.pay thead{display:none}
+    table.pay tr{border-bottom:2px solid var(--blood-deep);padding:8px 0}
+    table.pay td{border-bottom:none;padding:6px 14px}
+    table.pay td:first-child{font-weight:800;color:#ffb3ba;font-size:1rem}
+  }
+
+  /* FAQ */
+  details.faq{background:var(--panel);border:1px solid var(--line);border-radius:12px;margin-bottom:9px;overflow:hidden}
+  details.faq summary{cursor:pointer;padding:13px 16px;font-weight:700;font-size:.97rem;line-height:1.4;list-style:none;display:flex;gap:10px;align-items:flex-start}
+  details.faq summary::-webkit-details-marker{display:none}
+  details.faq summary .n{color:var(--blood-hi);font-weight:800;flex-shrink:0}
+  details.faq .ans{padding:0 16px 14px 46px;color:var(--muted);line-height:1.6;font-size:.93rem}
+  details.faq[open ]{border-color:var(--blood)}
+  details.faq[open ] summary{color:#ffb3ba}
+
+  /* History timeline */
+  .timeline{border-left:3px solid var(--blood-deep);margin:6px 0 0 8px;padding-left:22px;position:relative}
+  .tl-item{position:relative;padding:0 0 18px}
+  .tl-item::before{content:"";position:absolute;left:-29.5px;top:4px;width:12px;height:12px;border-radius:0 50% 50% 50%;transform:rotate(45deg);background:radial-gradient(circle at 32% 30%, #ff6b76, #c1121f 60%, #6d0009);box-shadow:0 0 10px rgba(193,18,31,.6)}
+  .tl-item .yr{color:var(--gold);font-weight:800}
+  .tl-item p{margin:3px 0 0;color:var(--muted);line-height:1.55;font-size:.95rem}
+
+  ul.plain{margin:8px 0 0;padding-left:20px;line-height:1.65;color:var(--ink)}
+  ul.plain li{margin-bottom:6px}
+  ul.plain .dim{color:var(--muted)}
+
+  footer{margin-top:44px;border-top:1px solid var(--line);padding-top:16px;color:var(--muted);font-size:.84rem;line-height:1.6}
+
+  @media (prefers-reduced-motion: reduce){
+    .blob,.drop-mark::before,h1,.drip,.blood-pin{animation:none!important}
+    html{scroll-behavior:auto}
+  }
+</style>
+</head>
+<body>
+<div class="blood-field" aria-hidden="true">
+  <div class="blob b1"></div><div class="blob b2"></div><div class="blob b3"></div>
+</div>
+
+<div class="wrap">
+  <header class="hero">
+    <div class="drop-mark" aria-hidden="true"></div>
+    <h1>Blood Donor Map<br/>South Florida</h1>
+    <p>Paid plasma centers and OneBlood whole-blood centers across Palm Beach, Broward, and Miami-Dade — with pay, ratings, hours, and honest flags on the listings that could not be verified. Centers are sorted by city.</p>
+    <div class="counts">
+      <span class="chip"><b>9</b> paid plasma centers</span>
+      <span class="chip"><b>4</b> OneBlood centers</span>
+      <span class="chip"><b>1</b> status conflict — call first</span>
+      <span class="chip">Checked <b>Dec 10, 2026</b></span>
+    </div>
+    <div class="drips" aria-hidden="true">
+      <span class="drip" style="left:12%;animation-duration:3.4s"></span>
+      <span class="drip" style="left:30%;animation-duration:4.3s;animation-delay:.7s"></span>
+      <span class="drip" style="left:52%;animation-duration:3.8s;animation-delay:1.3s"></span>
+      <span class="drip" style="left:71%;animation-duration:4.6s;animation-delay:.4s"></span>
+      <span class="drip" style="left:88%;animation-duration:3.1s;animation-delay:1.8s"></span>
+    </div>
+  </header>
+
+  <div class="map-shell">
+    <div id="map" role="application" aria-label="Satellite map of South Florida with blood donor center pins"></div>
+    <div class="map-fallback" id="mapFallback">The interactive map could not load (the map library or satellite tiles were blocked). Every center is still listed in full in the Locations tab below, sorted by city.</div>
+    <div class="map-legend">
+      <span class="lg"><span class="pin-mini red"></span> Paid plasma</span>
+      <span class="lg"><span class="pin-mini clear"></span> Whole blood (OneBlood, unpaid)</span>
+      <span class="lg"><span class="pin-mini grey"></span> Status conflict — call first</span>
+      <span class="lg">Switch Satellite / Street in the top-right of the map. Tap a drop for address, phone, hours, pay, and rating.</span>
+    </div>
+  </div>
+
+  <nav class="tabs" role="tablist" aria-label="Blood donor map sections">
+    <button role="tab" id="tabbtn-locations" aria-controls="tab-locations" aria-selected="true" data-tab="locations">Locations</button>
+    <button role="tab" id="tabbtn-prices" aria-controls="tab-prices" aria-selected="false" data-tab="prices">Prices</button>
+    <button role="tab" id="tabbtn-reviews" aria-controls="tab-reviews" aria-selected="false" data-tab="reviews">Reviews</button>
+    <button role="tab" id="tabbtn-faq" aria-controls="tab-faq" aria-selected="false" data-tab="faq">FAQ</button>
+    <button role="tab" id="tabbtn-history" aria-controls="tab-history" aria-selected="false" data-tab="history">History</button>
+    <button role="tab" id="tabbtn-etc" aria-controls="tab-etc" aria-selected="false" data-tab="etc">Etc</button>
+  </nav>
+
+  <!-- ================= LOCATIONS ================= -->
+  <section class="tab active" id="tab-locations" role="tabpanel" aria-labelledby="tabbtn-locations">
+    <h2>Locations — sorted by city</h2>
+    <p class="lede">Every confirmed center in the area covered, A–Z by city. Pay is “up to” and varies by location, weight, week, and promotion — confirm the exact offer in the center’s app or by phone before you go.</p>
+    <div class="grid" id="centerGrid"></div>
+
+    <h3 class="sub">Status conflict — call before going</h3>
+    <div class="grid">
+      <article class="card">
+        <span class="badge bad">Temporarily closed?</span>
+        <h3>Grifols Biomat USA — Hollywood</h3>
+        <p>6837 Taft St, Hollywood, FL 33024</p>
+        <p><a class="tel" href="tel:+19549876240">(954) 987-6240</a></p>
+        <p class="dim">One official listing shows “Temporarily Closed” while directories still list hours. Do not drive there without calling first.</p>
+      </article>
+    </div>
+
+    <h3 class="sub">Unverified — not confirmed centers</h3>
+    <div class="grid">
+      <article class="card">
+        <span class="badge warn">Unverified</span>
+        <h3>BioLife Plasma — Pembroke Pines (claimed)</h3>
+        <p class="dim">Claimed address: 11401 Pines Blvd, Pembroke Pines, FL 33026</p>
+        <p class="dim">No result on biolifeplasma.com confirms a Pembroke Pines center — the only sources are third-party aggregators, so this is likely an aggregator error. The “up to $1,100 new donor” figure attached to this address is aggregator-only. Not pinned on the map.</p>
+      </article>
+      <article class="card">
+        <span class="badge warn">Unverified</span>
+        <h3>BioLife Plasma — Miami (claimed)</h3>
+        <p class="dim">Claimed address: 8200 SW 8th St, Miami, FL 33144</p>
+        <p class="dim">Same problem: no BioLife site confirmation. BioLife’s verified Florida centers are all well north of South Florida. Not pinned on the map.</p>
+      </article>
+      <article class="card">
+        <span class="badge warn">Pay not verified</span>
+        <h3>ImmunoTek Plasma — Greenacres area</h3>
+        <p class="dim">Third-party sites report $600–$800 new-donor totals, but ImmunoTek’s official site publishes no dollar amount — donor fees vary by center. Treat every ImmunoTek number as unconfirmed until the center is called. Note: some directories list an ImmunoTek / LFB listing at the same Lake Worth Rd site as LFB Plasma in Greenacres — the names conflict, so verify by phone.</p>
+      </article>
+    </div>
+
+    <h3 class="sub">Closed, or outside the area this map covers</h3>
+    <div class="note-box">
+      <p><b>Interstate Blood Bank, Miami</b> — <span class="dim">both listed locations are Permanently Closed.</span></p>
+      <p><b>KEDPlasma, Port Orange</b> · <b>CSL Plasma, Homestead</b> · <b>Olgam Life, Ft. Pierce</b> — <span class="dim">outside the South Florida area covered by this map, so they are not listed as centers here.</span></p>
+      <p><b>Hemarus Plasma, Lauderhill</b> — <span class="dim">not re-verified in the Dec 10, 2026 check; no pay published.</span></p>
+      <p><b>ADMA, Boca Raton</b> — <span class="dim">manufacturing only, not a donor center.</span></p>
+      <p><b>American Red Cross</b> — <span class="dim">no permanent South Florida donor center; mobile drives only, unpaid.</span></p>
+    </div>
+  </section>
+
+  <!-- ================= PRICES ================= -->
+  <section class="tab" id="tab-prices" role="tabpanel" aria-labelledby="tabbtn-prices">
+    <h2>Prices — what centers pay</h2>
+    <p class="lede">Checked Dec 10, 2026. Every headline number is <b>up to</b>, not guaranteed, and is paid in instalments across the required donations inside the window — miss a visit and the total shrinks. No major chain publishes a national per-visit rate for returning donors; those figures are donor-reported. Whole blood is never paid cash.</p>
+    <table class="pay">
+      <thead><tr><th>Chain</th><th>New donor</th><th>Regular / returning</th><th>Referral &amp; how you’re paid</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>CSL Plasma</td>
+          <td>Up to <b>$800</b> in the first month — up to $100 on each of the first 5 donations, all 5 within 30 days.</td>
+          <td>$50–$100+ per visit (CSL official). Donor-reported by weight, 1st / 2nd visit of the week: 110–149 lb $50–60 / $60–75 · 150–174 lb $55–70 / $70–90 · 175+ lb $65–85 / $85–120.</td>
+          <td>iGive Rewards points that convert to cash, plus in-app referral codes (donor-reported $50–$100 per referral). Lapsed 6+ months: $50 on your 1st donation back and $50 on your 5th, within 30 days. Paid on a reloadable prepaid card at the end of each completed donation.</td>
+        </tr>
+        <tr>
+          <td>Grifols / Biomat USA — Royal Palm Beach</td>
+          <td>Up to <b>$800</b> in the first month — first 8 donations within 30 days: $80 / $100 / $85 / $100 / $85 / $100 / $100 / $150.</td>
+          <td>About $48 on the 1st visit of the week, about $72 on the 2nd — roughly $58 average, $40–$75 range, about $120 a normal 2-visit week. Grifols pays by plasma volume (tied to weight) at Grifols-branded centers; Biomat / Talecris centers pay a flat rate.</td>
+          <td>$100 per valid referral, no limit — friend registers on DonorHub and enters your code before their first donation; paid after they complete 2 donations. Paid on a prepaid card via DonorHub after each donation.</td>
+        </tr>
+        <tr>
+          <td>Octapharma Plasma</td>
+          <td>Up to <b>$750</b> with bonuses in the first 35 days. Donor-reported new-donor totals: $550–$800 across the first month, median about $603, usually across the first 7 donations.</td>
+          <td>About $60 per visit average, donor-reported; $40–$70 typical range. By weight (donor-reported, 1st / 2nd visit of week): 110–149 lb $35–45 / $45–55 · 150–174 lb $40–55 / $50–65 · 175–400 lb $45–60 / $55–80. The second weekly visit pays more.</td>
+          <td>Up to $50 per referred new donor — $25 after their first donation, $25 after their second, typically within 48–72 hours, no limit. Paid on the OctaPass prepaid card, loaded within 24 hours of each donation.</td>
+        </tr>
+        <tr>
+          <td>BioLife Plasma</td>
+          <td>Up to <b>$800</b> official first-month ceiling (median $700 across its 240 centers, range $575–$800). Up to $1,100 is coupon-reported for the claimed Pembroke Pines address — <b>that location is unverified</b>, see Locations.</td>
+          <td>Donor-reported $40–$70 per visit; by weight: 110–149 lb $40–50 · 150–174 lb $45–60 · 175+ lb $55–70.</td>
+          <td>Buddy Bonus up to $50–$100 depending on the current offer, paid after the referred donor completes their second donation. Paid on the BioLife Debit Mastercard shortly after each donation.</td>
+        </tr>
+        <tr>
+          <td>ImmunoTek Plasma</td>
+          <td><b>Not verified.</b> Third-party sites report $600–$800 new-donor totals; ImmunoTek’s official site publishes no dollar amount.</td>
+          <td>Donor-reported $50–$75 per visit. Unconfirmed — call the center.</td>
+          <td>Buddy Bonus reported at $25–$50 per qualified referral, after the referral’s 2nd completed donation. Prepaid debit card.</td>
+        </tr>
+        <tr>
+          <td>OneBlood — whole blood</td>
+          <td colspan="2"><b>$0 cash.</b> OneBlood is a nonprofit volunteer system. Current incentive: a $20 eGift card promotion for blood donors, plus loyalty points and occasional T-shirt / movie-ticket promos. Whole blood is one donation every 56 days — it is not twice-a-week plasma pay.</td>
+          <td>—</td>
+        </tr>
+      </tbody>
+    </table>
+    <div class="note-box" style="margin-top:14px">
+      <p><b>Weight tiers decide the volume.</b> <span class="dim">Plasma collected per visit by weight: 110–149 lb up to 625 mL · 150–174 lb up to 750 mL · 175+ lb up to 800 mL. Higher volume tiers are where the higher per-visit pay comes from.</span></p>
+      <p><b>Plasma pay is taxable income</b>, <span class="dim">and it lands on a reloadable prepaid debit card after a successful donation — no cash, no check. If you’re deferred at screening, that day pays $0.</span></p>
+    </div>
+  </section>
+
+  <!-- ================= REVIEWS ================= -->
+  <section class="tab" id="tab-reviews" role="tabpanel" aria-labelledby="tabbtn-reviews">
+    <h2>Reviews — what donors say</h2>
+    <p class="lede">Google / Birdeye ratings are the main signal, with 400–1,200 reviews per center. Yelp runs much lower everywhere but on tiny, complaint-heavy samples (10–39 reviews), so the two are never merged. BBB grades are corporate complaint ratings, not donor ratings.</p>
+    <div class="grid">
+      <article class="card">
+        <span class="badge paid">Best reviewed</span>
+        <h3>Octapharma — West Palm Beach</h3>
+        <p><span class="stars">★ 4.5</span> · 1,202 Google reviews <span class="dim">(Yelp 2.5, 24)</span></p>
+        <p class="dim">Staff consistently praised — caring, friendly, remembers donors’ names. Facility very clean, check-in fast, procedures quick and gentle. About 45-minute visits once established. One reviewer summary: it may not offer the highest pay, but the fast service adds to its appeal.</p>
+      </article>
+      <article class="card">
+        <h3>Octapharma — Pembroke Pines</h3>
+        <p><span class="stars">★ 4.4</span> · 889 Google reviews <span class="dim">(Yelp 3.0, 10)</span></p>
+        <p class="dim">Fast, super friendly, clean and comfortable, staff praised by name. The main complaint is compensation — “would be perfect 5 stars if donor compensation was better.”</p>
+      </article>
+      <article class="card">
+        <h3>Octapharma — North Lauderdale</h3>
+        <p><span class="stars">★ 4.3</span> · 914 Google reviews <span class="dim">(Yelp 3.0, 13)</span></p>
+        <p class="dim">First-time donors call out staff by name for keeping them laughing through the process. Note: the BBB profile at this address is a D− on corporate complaint handling — that is not a donor star rating.</p>
+      </article>
+      <article class="card">
+        <h3>LFB Plasma — Greenacres</h3>
+        <p><span class="stars">★ 4.2</span> · 414 Google reviews</p>
+        <p class="dim">Staff nice and professional, facility clean, process quick, area feels safe and sanitized. One bad report: a first-time visitor waited 20 minutes to be told no new patients were being added that day. A separate ImmunoTek Bio Center listing at the same address rates 3.5 (265 reviews) — a different listing, not merged here.</p>
+      </article>
+      <article class="card">
+        <h3>CSL Plasma — Lake Worth / Greenacres</h3>
+        <p><span class="stars">★ 4.2</span> · 510 Google reviews</p>
+        <p class="dim">Fast service, friendly and attentive staff. National CSL complaint patterns (pay disputes, long phone waits) come from Trustpilot / BBB national profiles and are not specific to this center.</p>
+      </article>
+      <article class="card">
+        <h3>CSL Plasma — Riviera Beach</h3>
+        <p><span class="stars">★ 4.2</span> · 552 Google reviews <span class="dim">(Yelp 1.8, 10)</span></p>
+        <p class="dim">Staff very helpful, pleasant, professional, hard-working. The harsh Yelp reviews point donors toward Octapharma instead and call this location understaffed.</p>
+      </article>
+      <article class="card">
+        <h3>CSL Plasma — Wilton Manors</h3>
+        <p><span class="stars">★ 4.0</span> · 1,028 Google reviews</p>
+        <p class="dim">Good reports: staff very nice, place very clean, process easy with no complications. Bad reports: lines held up by staff talking, doors already closed right at closing time, and zip-code restrictions not stated in the app.</p>
+      </article>
+      <article class="card">
+        <h3>Grifols Biomat USA — Royal Palm Beach</h3>
+        <p><span class="stars">★ 3.9</span> · 645 Google reviews</p>
+        <p class="dim">Staff wonderful, friendly, patient, professional; clean and organized. The knock is time: short-staffed, 15–20 minutes before you’re taken back even with an appointment, almost 2 hours arrival to leave. Occasional payment delays on the card, and pay can run a little lower than other centers. Donor tips: eat protein and iron beforehand, bring a sweater, free Wi-Fi.</p>
+      </article>
+      <article class="card">
+        <span class="badge warn">No local rating found</span>
+        <h3>BioLife — Pembroke Pines (claimed)</h3>
+        <p class="dim">No location-specific Google rating was found for this address — and the location itself is unverified. National BioLife complaints center on long waits, first visits over 3 hours, and promo pay changing after donation. Do not borrow another city’s rating for this address.</p>
+      </article>
+      <article class="card">
+        <span class="badge unpaid">Ratings not verified</span>
+        <h3>OneBlood — local centers</h3>
+        <p class="dim">Location-specific Google ratings for the Lantana, Delray Beach, Royal Palm Beach, and Hollywood donor centers were not verified in the Dec 10, 2026 check, so none are printed here. Brand pattern at other Florida OneBlood centers: staff kind and professional, labs spotless, with the main complaint that appointments don’t always shorten the wait.</p>
+      </article>
+      <article class="card">
+        <h3>Hemarus Plasma — Lauderhill</h3>
+        <p><span class="stars">★ 2.2</span> · 21 Yelp reviews</p>
+        <p class="dim">Yelp reviewers describe a loud, chaotic floor and advise going to CSL or Octapharma instead. Small sample, and the center was not re-verified — included as a borderline note only.</p>
+      </article>
+    </div>
+    <div class="note-box" style="margin-top:14px">
+      <p><b>Gaps, stated plainly:</b> <span class="dim">no parking praise or complaints were found in the retrieved reviews for any center, no center had busiest times stated in its reviews, and no per-center deferral rates are published — only anecdotal national cases. Nothing here fills those gaps with guesses.</span></p>
+    </div>
+  </section>
+
+  <!-- ================= FAQ ================= -->
+  <section class="tab" id="tab-faq" role="tabpanel" aria-labelledby="tabbtn-faq">
+    <h2>FAQ — donating, eligibility, and pay</h2>
+    <p class="lede">General information, checked Dec 10, 2026. Eligibility is decided by the center’s medical staff on the day — this is not medical advice.</p>
+    <div id="faqList">
+      <details class="faq"><summary><span class="n">1</span>How often can I donate plasma?</summary><div class="ans">Up to twice in any 7-day period, with at least 2 days between donations (21 CFR 640.65(b)(8)). Source: HHS giving plasma page.</div></details>
+      <details class="faq"><summary><span class="n">2</span>If I donate plasma Monday, when can I go back?</summary><div class="ans">Wednesday. That is 2 days after Monday, with at least 1 full day in between. You cannot donate 2 days in a row.</div></details>
+      <details class="faq"><summary><span class="n">3</span>How often can I donate whole blood?</summary><div class="ans">Every 56 days, up to 6 times a year. Source: OneBlood eligibility.</div></details>
+      <details class="faq"><summary><span class="n">4</span>Can I donate both whole blood and plasma?</summary><div class="ans">Yes, but not on the same schedule. After whole blood, FDA rules generally require an 8-week wait before plasma by plasmapheresis (21 CFR 630.15(b)(6)), with a narrow exception when the apheresis device’s extracorporeal volume is under 100 mL. After 2 units of red cells in one procedure, the wait is 16 weeks. The center applies the rule on the day.</div></details>
+      <details class="faq"><summary><span class="n">5</span>Who can donate plasma?</summary><div class="ans">Generally 18 or older, at least 110 pounds, in good health, and able to pass a medical exam and screening. HHS lists: 18+, at least 110 lb, pass a medical exam and extensive medical screening, test negative for hepatitis and HIV, and no tattoo or piercing within the last 4 months.</div></details>
+      <details class="faq"><summary><span class="n">6</span>Is there an upper age limit for plasma?</summary><div class="ans">It depends on the chain — there is no single FDA age cap. Octapharma lists 18–70, CSL Plasma 18–74, KEDPLASMA 18–65; BioLife and Grifols list 18 or older.</div></details>
+      <details class="faq"><summary><span class="n">7</span>Who can donate whole blood?</summary><div class="ans">OneBlood: at least 16 years old, at least 110 pounds, in good health. Donors who are 16 must provide a signed parental or guardian consent form.</div></details>
+      <details class="faq"><summary><span class="n">8</span>What ID and proof of address do I need for plasma?</summary><div class="ans">For a first-time plasma donor at Octapharma: a current, valid photo ID, your Social Security Card, and proof of current address — such as mail postmarked in the past 30 days, or a current lease. Active military provide the address where they receive mail plus their physical address.</div></details>
+      <details class="faq"><summary><span class="n">9</span>What happens at screening?</summary><div class="ans">Every visit: temperature, blood pressure, pulse, weight, and a finger-prick blood test for hemoglobin / hematocrit and total plasma protein. A first plasma visit also includes a medical history, questionnaire, educational video, and a physician medical exam — required on the day of the first donation or within the week before it, and at least once a year after that.</div></details>
+      <details class="faq"><summary><span class="n">10</span>What numbers do I have to pass?</summary><div class="ans">Temperature no more than 99.5°F / 37.5°C. Blood pressure 90–180 systolic and 50–100 diastolic. Pulse regular, 50–100 bpm. Hemoglobin at least 12.5 g/dL for women and 13.0 g/dL for men, or hematocrit at least 38% for women and 39% for men. Total plasma protein 6.0–9.0 g/dL before each plasmapheresis procedure.</div></details>
+      <details class="faq"><summary><span class="n">11</span>How much plasma is collected?</summary><div class="ans">By weight: 110–149 lb, up to 625 mL · 150–174 lb, up to 750 mL · 175 lb or more, up to 800 mL.</div></details>
+      <details class="faq"><summary><span class="n">12</span>How long does a first plasma visit take?</summary><div class="ans">Allow up to 2 hours. Octapharma: expect the first donation to take 1–2 hours because of the initial suitability screening. HHS: the first donation can take about 2 hours, maybe a little more.</div></details>
+      <details class="faq"><summary><span class="n">13</span>How long does a return plasma visit take?</summary><div class="ans">Less than the first. HHS: return visits can take about 90 minutes and may be quicker. Octapharma: about 1 to 1.5 hours.</div></details>
+      <details class="faq"><summary><span class="n">14</span>How long does a whole blood visit take?</summary><div class="ans">About 1 hour to 1 hour 15 minutes total. The collection itself is only about 8–10 minutes — about a pint. Source: Red Cross FAQ.</div></details>
+      <details class="faq"><summary><span class="n">15</span>How does plasma pay work, and when is it paid?</summary><div class="ans">Pay is loaded onto a reloadable prepaid debit card after a successful donation, usually within 24 hours (Octapharma: most donors see payment within 24 hours). No cash or check. Pay varies by weight, location, and promotion — new-donor totals are “up to” amounts, not guaranteed.</div></details>
+      <details class="faq"><summary><span class="n">16</span>Do I get paid for my first plasma donation?</summary><div class="ans">Yes — you are compensated for the first donation, but the center cannot use that first donation until after you make your second. Octapharma: return and donate again 2 to 14 days after the first visit. HHS: new donors must donate again within 6 months before a donation can be used.</div></details>
+      <details class="faq"><summary><span class="n">17</span>What if I am deferred / turned away?</summary><div class="ans">Most deferrals are temporary. BioLife: center staff will help you understand the reason and when you can donate again. A same-day deferral is often 2–7 days depending on the cause. Ask staff exactly what was low or high, and when to return.</div></details>
+      <details class="faq"><summary><span class="n">18</span>What are the most common reasons donors get turned away that day?</summary><div class="ans">Unacceptable blood pressure or pulse, low hematocrit, low total protein, fever, dehydration, or being under 110 pounds. In a 3-year study of 255 U.S. plasma centers, blood pressure / pulse was about 28% of deferrals, hematocrit about 14–16%, and total protein about 2–3%.</div></details>
+      <details class="faq"><summary><span class="n">19</span>What permanently disqualifies a plasma donor?</summary><div class="ans">HIV, hepatitis B or C, certain cancers such as leukemia or lymphoma, a history of non-medical IV drug use, and CJD risk. These are permanent / indefinite deferrals. Most other reasons are temporary.</div></details>
+      <details class="faq"><summary><span class="n">20</span>What temporary things can defer me?</summary><div class="ans">Recent tattoo or piercing, travel to a malaria area (3-month deferral after return), pregnancy, surgery, some vaccines, antibiotics, illness or infection, certain medications, and a recent whole blood or platelet donation.</div></details>
+      <details class="faq"><summary><span class="n">21</span>Can I donate with a tattoo or piercing?</summary><div class="ans">Whole blood at the Red Cross: yes, if the tattoo was applied by a state-regulated entity using sterile needles and ink that is not reused — if the state does not regulate tattoo facilities, wait 3 months. Piercings: yes if single-use equipment was used; wait 3 months if a reusable gun or instrument was used, or if there is any question about it. Paid plasma uses a stricter general rule per HHS: no tattoo or piercing within the last 4 months. Center policy controls — check the specific center before going.</div></details>
+      <details class="faq"><summary><span class="n">22</span>Can I donate if I am sick?</summary><div class="ans">No. OneBlood: you can’t donate with a cold, flu, sore throat, cold sore, stomach bug, or any other infection. You must be in good health on the day.</div></details>
+      <details class="faq"><summary><span class="n">23</span>What should I eat and drink before donating plasma?</summary><div class="ans">Eat a protein-rich, low-fat meal with complex carbs within 3 hours of your appointment — lean meat, fish, eggs, dairy, beans, nuts, seeds, tofu, or a turkey sandwich on whole-wheat bread. Add iron-rich foods and pair iron with vitamin C. Drink 6 to 8 cups of water or juice the day before, and another 6 to 8 cups on donation day. Avoid fried / fatty foods, and avoid alcohol completely the night before and the day of.</div></details>
+      <details class="faq"><summary><span class="n">24</span>What should I avoid before donating?</summary><div class="ans">Fatty food can make plasma look milky and can mean you cannot donate that day. Limit caffeine, which can dehydrate you. Do not donate on an empty stomach.</div></details>
+      <details class="faq"><summary><span class="n">25</span>Does whole blood pay?</summary><div class="ans">No. Whole blood at OneBlood / Red Cross is unpaid volunteer donation. OneBlood sometimes offers a gift-card promotion — currently a $20 eGift card line for blood donors — but that is a promotion, not pay per pint. Plasma at a paid center is compensated for your time.</div></details>
+      <details class="faq"><summary><span class="n">26</span>Do I need an appointment?</summary><div class="ans">Walk-ins are welcome at Octapharma for new and returning donors, and at CSL centers. Grifols Royal Palm Beach takes appointments through the Grifols website, which helps with its longer waits. Call ahead to ask which days and times are quickest.</div></details>
+    </div>
+  </section>
+
+  <!-- ================= HISTORY ================= -->
+  <section class="tab" id="tab-history" role="tabpanel" aria-labelledby="tabbtn-history">
+    <h2>History — blood, plasma, and one donor’s log</h2>
+    <p class="lede">How donation went from battlefield plasma to a regulated industry — and how South Florida’s own blood bank came to supply most of the state.</p>
+
+    <h3 class="sub">U.S. blood &amp; plasma timeline</h3>
+    <div class="timeline">
+      <div class="tl-item"><span class="yr">1628</span><p>William Harvey discovers the circulation of blood.</p></div>
+      <div class="tl-item"><span class="yr">1818</span><p>James Blundell performs the first successful transfusion of human blood.</p></div>
+      <div class="tl-item"><span class="yr">1939–40</span><p>The Rh blood group system is discovered. In 1940 the U.S. government establishes a national blood collection program; Edwin Cohn develops cold ethanol fractionation, and Plasma for Britain begins under Charles R. Drew, MD.</p></div>
+      <div class="tl-item"><span class="yr">1944–45</span><p>Dried plasma becomes vital in treating wounded soldiers in World War II. The Red Cross ends its WWII blood program after collecting more than 13 million pints.</p></div>
+      <div class="tl-item"><span class="yr">1948–49</span><p>The Red Cross begins its first nationwide civilian blood program, with the first collection center in Rochester, N.Y. By 1949 the U.S. system is 1,500 hospital blood banks, 46 community blood centers, and 31 Red Cross regional centers.</p></div>
+      <div class="tl-item"><span class="yr">1964</span><p>Plasmapheresis is introduced — plasma can be collected while red cells go back to the donor.</p></div>
+      <div class="tl-item"><span class="yr">1970–78</span><p>U.S. blood banks move toward an all-volunteer system for whole blood. Hepatitis B surface antigen testing begins in 1971; the FDA begins regulating all U.S. blood and plasma centers in 1972; and by 1978 blood from monetarily compensated donors must be labeled “paid.” Compensated whole-blood donation shrinks to about 5% — while paid source plasma remains the exception the world’s supply depends on.</p></div>
+      <div class="tl-item"><span class="yr">1983–85</span><p>Additive solutions extend red-cell shelf life to 42 days. The first AIDS warnings arrive, and on March 3, 1985 the FDA licenses the first test to detect antibody to HIV.</p></div>
+      <div class="tl-item"><span class="yr">1992</span><p>Testing for HIV-1 and HIV-2 antibodies is implemented. By 2010, 51% of the world’s supply of plasma for fractionation comes from the U.S. source plasma sector.</p></div>
+    </div>
+
+    <h3 class="sub">OneBlood — South Florida’s blood bank</h3>
+    <div class="note-box">
+      <p>OneBlood, Inc. is a not-for-profit blood bank serving Alabama, Florida, Georgia, North Carolina, and South Carolina. It was founded <b>January 27, 2012</b>, as a merger of three independent Florida blood centers: Florida Blood Services, Florida’s Blood Centers, and Community Blood Centers of Florida.</p>
+      <p>On formation, OneBlood supplied <b>80% of the blood in Florida</b> — the largest blood bank in Florida’s history. It is based in Orlando, with regional offices in Ft. Lauderdale, Orlando, St. Petersburg, and Tallahassee, and serves <b>over 350 hospitals</b>. One predecessor, founded in 1949 as the South East Florida Blood Bank, runs through 85 donor centers and blood drives.</p>
+      <p><span class="dim">In 2015 OneBlood merged with The Blood Alliance of Jacksonville (established 1942), reaching 90% of Florida’s blood donation needs. In 2020, COVID-19 drive cancellations pushed the South Florida Region of the American Red Cross to partner with OneBlood to head off shortages. OneBlood is whole blood, unpaid — it is not a paid plasma center.</span></p>
+    </div>
+
+    <h3 class="sub">One donor’s log — Git-FED</h3>
+    <div class="note-box">
+      <p>Plasma brings in about <b>$500–$800 a month</b> — roughly a third of monthly income. In his words, it is a lifeline keeping him afloat, not just gas money — and he genuinely hates blood and plasma donations even though he needs the money from them. Same center for long stretches, in his words, “feels like I fucking work there,” so new centers matter.</p>
+      <p><b>CSL Plasma — used, then quit.</b> <span class="dim">Oct 7, 2026: 6th draw, $78. Oct 11, 2026: 7th draw, $45 (an earnings note the next day records about $48 for that visit — both figures are in the record). Oct 12, 2026: done with CSL — about $115–$120 for 2 donations was “chump change,” and he is not going back.</span></p>
+      <p><b>LFB Plasma — done.</b> <span class="dim">Oct 11, 2026 note: done with LFB, “they don’t have any money left.”</span></p>
+      <p><b>Grifols Biomat, Royal Palm Beach — planned, not confirmed completed.</b> <span class="dim">Planned start Sunday, Oct 18, 2026 — the 7-day mark after the Oct 11 CSL donation — at up to $800 for the first 8 donations. No record confirms completed Grifols donations or amounts paid there.</span></p>
+      <p><b>Octapharma, West Palm Beach — planned / top pick, not confirmed completed.</b> <span class="dim">Chosen Oct 29, 2026 as the next new center for December. Verified that day: Friday hours 7 AM–7 PM, walk-ins welcome for new donors, first visit includes the medical history questionnaire plus a physical exam. The exact first-visit pay was still unverified at that point.</span></p>
+      <p><b>December 2026.</b> <span class="dim">The Dec 10–11 money plan lists a $100 plasma donation #2 due Dec 11, 2026. The center for that donation is not named in the record.</span></p>
+    </div>
+  </section>
+
+  <!-- ================= ETC ================= -->
+  <section class="tab" id="tab-etc" role="tabpanel" aria-labelledby="tabbtn-etc">
+    <h2>Etc — timing, prep, and field notes</h2>
+    <p class="lede">The practical layer: when to go, what to bring, and what actually happens between walking in and getting paid.</p>
+
+    <h3 class="sub">Best times &amp; worst waits</h3>
+    <div class="note-box">
+      <p><b>Shortest waits:</b> weekday mornings, and Tuesday–Thursday 10 AM–2 PM. Guidebooks’ best slots: Tuesday 9:30 AM, Wednesday 2 PM, Thursday 10 AM — mid-morning (9–11 AM) and early afternoon (1–3 PM) on Tue / Wed / Thu.</p>
+      <p><b>Longest waits:</b> weekends and evenings. Saturday is very busy all day, Sunday busy, after 5 PM on weekdays very busy, lunch (11 AM–1 PM) busy, and the 1st and 15th of the month busy.</p>
+      <p><span class="dim">Waits range from about 15 minutes with an appointment off-peak to 90+ minutes as a peak walk-in. First-time donor total: 2–4 hours. Return visit: 1–2 hours total, with the donation itself 45–90 minutes. Guide estimates by chain for return visits: BioLife 45–75 min, CSL 50–80 min, Octapharma 45–70 min, Grifols 50–75 min. No South Florida center publishes its own wait data — no “shortest wait center” is claimed here.</span></p>
+      <p><span class="dim">No center states a last-donor cutoff time. First visits run 1–2.5 hours, so arriving an hour before closing will likely mean being turned away — go early in the day for a first visit.</span></p>
+    </div>
+
+    <h3 class="sub">What to bring — first visit kit</h3>
+    <ul class="plain">
+      <li><b>Three documents:</b> valid government-issued photo ID, proof of current address, and proof of Social Security number. <span class="dim">Address-proof recency: CSL and Octapharma ask for mail dated within 60 days; BioLife within two months; KEDPLASMA within 30 days. SSN proof alternatives: Grifols accepts a W-2 or pay stub showing the full SSN; Octapharma also lists a voter registration card with SSN or a military ID.</span></li>
+      <li><b>Basic eligibility:</b> <span class="dim">at least 18, at least 110 lb, in good health.</span></li>
+      <li><b>Phone + charging cable, headphones, water bottle, and a snack.</b></li>
+      <li><b>Short sleeves</b> <span class="dim">— and a sweater for the donation floor; reviewers at several centers call the rooms cold.</span></li>
+    </ul>
+
+    <h3 class="sub">Prep — the day before and the morning of</h3>
+    <ul class="plain">
+      <li>Drink <b>80–100 oz of water</b> the day before; 16–32 oz more with breakfast.</li>
+      <li>Eat <b>high-protein meals</b> — your total protein has to be at least 6.0 g/dL to donate. Breakfast 2–3 hours before: high protein, low fat.</li>
+      <li><b>Avoid fatty foods</b> <span class="dim">(milky-looking plasma can end the visit)</span> and <b>avoid alcohol for 24 hours</b>.</li>
+      <li>Get <b>7–8 hours of sleep</b>. Pre-register online where the chain offers it — it can save 15–30 minutes.</li>
+    </ul>
+
+    <h3 class="sub">At the center</h3>
+    <ul class="plain">
+      <li><b>Screening:</b> <span class="dim">health questionnaire, pulse, blood pressure, temperature, weight, and a finger stick for protein and iron. A physical exam is added on the first visit (20–30 minutes).</span></li>
+      <li><b>During donation:</b> <span class="dim">pump your hand. Tingling around the lips or fingers is a citrate reaction — tell staff; they can slow the machine or give you Tums / calcium.</span></li>
+      <li><b>After:</b> <span class="dim">rest 10–15 minutes, have a drink, collect payment, and book the next visit at least 48 hours later.</span></li>
+      <li><b>Payment:</b> <span class="dim">same day, after a completed donation, on a prepaid debit card (Octapharma: within 24 hours). Deferred at screening = $0 that day. Plasma pay is taxable income.</span></li>
+    </ul>
+  </section>
+
+  <footer>
+    <p>Data checked Dec 10, 2026, from chain sites, HHS, the FDA / CFR, OneBlood, the Red Cross, and Google / Birdeye review listings. Pay is always “up to,” set per center, and changes with promotions — confirm in the center’s app or by phone before driving. Hours change; call ahead on holidays. Eligibility is decided by center medical staff on the day. Map: Esri World Imagery &amp; OpenStreetMap contributors; county boundaries from the Plotly Florida counties dataset.</p>
+  </footer>
+</div>
+
+<script>
+  /* ============ Center data — sorted A-Z by city. ============ */
+  var CENTERS = [
+    {name:"OneBlood — Delray Beach", city:"Delray Beach", type:"blood", lat:26.4475, lng:-80.1675,
+     addr:"15076 Jog Rd, Delray Beach, FL 33446", phone:"(561) 495-1211", tel:"+15614951211",
+     hours:"Sun 7 AM–3 PM · Mon 8 AM–4 PM · Tue–Thu 9 AM–5 PM · Fri–Sat 7 AM–3 PM",
+     pay:"Unpaid — whole blood. $20 eGift card promotion.", rating:"Local rating not verified."},
+    {name:"LFB Plasma — Greenacres", city:"Greenacres", type:"paid", lat:26.6131, lng:-80.1328,
+     addr:"4560 Lake Worth Rd, Greenacres, FL 33463", phone:"(561) 270-6712", tel:"+15612706712",
+     hours:"Mon–Fri 7 AM–6 PM · Sat Closed · Sun 7 AM–6 PM",
+     pay:"Pay not published — call the center.", rating:"★ 4.2 · 414 Google reviews. Clean, quick, professional staff."},
+    {name:"OneBlood — Hollywood", city:"Hollywood", type:"blood", lat:26.0112, lng:-80.1831,
+     addr:"3615 Hollywood Blvd, Hollywood, FL 33021", phone:"(954) 378-1188", tel:"+19543781188",
+     hours:"Sun 8 AM–4 PM · Mon 9 AM–5 PM · Tue 11 AM–7 PM · Wed 12–8 PM · Thu 11 AM–7 PM · Fri 9 AM–5 PM · Sat 7 AM–3 PM",
+     pay:"Unpaid — whole blood. $20 eGift card promotion.", rating:"Local rating not verified."},
+    {name:"Grifols Biomat USA — Hollywood", city:"Hollywood", type:"conflict", lat:26.0260, lng:-80.2976,
+     addr:"6837 Taft St, Hollywood, FL 33024", phone:"(954) 987-6240", tel:"+19549876240",
+     hours:"Status conflict — one official listing says Temporarily Closed. Call before going.",
+     pay:"—", rating:"Grifols site listing showed 4.5 · 136 reviews, alongside the Temporarily Closed status."},
+    {name:"CSL Plasma — Lake Worth Beach", city:"Lake Worth Beach", type:"paid", lat:26.5949, lng:-80.1416,
+     addr:"3961 S Jog Rd, Unit B, Lake Worth Beach, FL 33467", phone:"(561) 363-3550", tel:"+15613633550",
+     hours:"Sun 7 AM–3 PM · Mon–Fri 6 AM–7 PM · Sat 7 AM–3 PM · Walk-ins accepted",
+     pay:"New donor up to $800 first month (up to $100 × first 5, within 30 days). Regular $50–$100+ per visit.",
+     rating:"★ 4.2 · 510 Google reviews. Fast service, friendly staff."},
+    {name:"OneBlood — Lantana", city:"Lantana", type:"blood", lat:26.5866, lng:-80.0692,
+     addr:"2315 Hypoluxo Rd, Lantana, FL 33462", phone:"(561) 540-6620", tel:"+15615406620",
+     hours:"Sun 7 AM–3 PM · Mon 11 AM–7 PM · Tue 10 AM–6 PM · Wed–Thu 9 AM–5 PM · Fri 8 AM–4 PM · Sat 7 AM–3 PM",
+     pay:"Unpaid — whole blood. $20 eGift card promotion.", rating:"Local rating not verified."},
+    {name:"Octapharma Plasma — Miami Gardens", city:"Miami Gardens", type:"paid", lat:25.9423, lng:-80.2548,
+     addr:"4690 NW 183rd St, Miami Gardens, FL 33055", phone:"(305) 847-9148", tel:"+13058479148",
+     hours:"Mon–Fri 7 AM–7 PM · Sat–Sun 9 AM–6 PM · Walk-ins welcome",
+     pay:"New donor up to $750 in first 35 days. Regular about $60 per visit average (donor-reported).",
+     rating:"Chain rating — see Reviews tab for the reviewed Octapharma centers."},
+    {name:"Octapharma Plasma — North Lauderdale", city:"North Lauderdale", type:"paid", lat:26.2088, lng:-80.2397,
+     addr:"7214 W McNab Rd, North Lauderdale, FL 33068", phone:"(954) 703-5951", tel:"+19547035951",
+     hours:"Mon–Sun 7 AM–7 PM (official) · Walk-ins welcome",
+     pay:"New donor up to $750 in first 35 days. Regular about $60 per visit average (donor-reported).",
+     rating:"★ 4.3 · 914 Google reviews. Staff praised by name; great with first-timers."},
+    {name:"Octapharma Plasma — Pembroke Pines", city:"Pembroke Pines", type:"paid", lat:26.0077, lng:-80.3072,
+     addr:"8354 Pines Blvd, Pembroke Pines, FL 33024", phone:"(954) 416-2048", tel:"+19544162048",
+     hours:"Mon–Fri 7 AM–7 PM · Sat–Sun 9 AM–6 PM · Walk-ins welcome",
+     pay:"New donor up to $750 in first 35 days. Regular about $60 per visit average (donor-reported).",
+     rating:"★ 4.4 · 889 Google reviews. Fast and friendly; pay is the main complaint."},
+    {name:"CSL Plasma — Riviera Beach", city:"Riviera Beach", type:"paid", lat:26.7823, lng:-80.0644,
+     addr:"80 E 30th St, Riviera Beach, FL 33404", phone:"(561) 807-6016", tel:"+15618076016",
+     hours:"Sun 7 AM–3 PM · Mon–Fri 6 AM–7 PM · Sat 7 AM–3 PM · Walk-ins accepted",
+     pay:"New donor up to $800 first month (up to $100 × first 5, within 30 days). Regular $50–$100+ per visit.",
+     rating:"★ 4.2 · 552 Google reviews. Helpful, professional staff."},
+    {name:"Grifols Biomat USA — Royal Palm Beach", city:"Royal Palm Beach", type:"paid", lat:26.7031, lng:-80.2283,
+     addr:"100 Business Park Way, Royal Palm Beach, FL 33411", phone:"(561) 791-9122", tel:"+15617919122",
+     hours:"Sun 7 AM–3 PM · Mon–Fri 7 AM–6 PM · Sat 7 AM–3 PM · Appointments via Grifols website",
+     pay:"New donor up to $800 — first 8 in 30 days: $80/$100/$85/$100/$85/$100/$100/$150. Regular about $48 first visit of week, $72 second.",
+     rating:"★ 3.9 · 645 Google reviews. Great staff; short-staffed, almost 2 hrs arrival to leave."},
+    {name:"OneBlood — Royal Palm Beach", city:"Royal Palm Beach", type:"blood", lat:26.7058, lng:-80.2247,
+     addr:"1224 Royal Palm Beach Blvd #26, Royal Palm Beach, FL 33411", phone:"(561) 472-3939", tel:"+15614723939",
+     hours:"Sun 7 AM–3 PM · Mon–Tue 10 AM–6 PM · Wed–Thu 9 AM–5 PM · Fri 8 AM–4 PM · Sat 7 AM–3 PM",
+     pay:"Unpaid — whole blood. $20 eGift card promotion.", rating:"Local rating not verified."},
+    {name:"Octapharma Plasma — West Palm Beach", city:"West Palm Beach", type:"paid", lat:26.6504, lng:-80.0859,
+     addr:"3065 Forest Hill Blvd, West Palm Beach, FL 33406", phone:"(561) 966-7273", tel:"+15619667273",
+     hours:"Mon–Fri 7 AM–7 PM · Sat–Sun 10 AM–5 PM · Walk-ins welcome",
+     pay:"New donor up to $750 in first 35 days. Regular about $60 per visit average (donor-reported).",
+     rating:"★ 4.5 · 1,202 Google reviews — best reviewed. Very clean, fast once established (~45 min)."},
+    {name:"CSL Plasma — Wilton Manors", city:"Wilton Manors", type:"paid", lat:26.1576, lng:-80.1454,
+     addr:"2825 N Andrews Ave, Wilton Manors, FL 33311", phone:"(954) 561-6337", tel:"+19545616337",
+     hours:"Mon–Fri 6 AM–7 PM · Sat–Sun 7 AM–3 PM · Walk-ins accepted",
+     pay:"New donor up to $800 first month (up to $100 × first 5, within 30 days). Regular $50–$100+ per visit.",
+     rating:"★ 4.0 · 1,028 Google reviews. Clean; lines and closing-time complaints."}
+  ];
+
+  /* ---- Location cards (same data as the pins) ---- */
+  (function(){
+    var grid = document.getElementById('centerGrid');
+    if(!grid) return;
+    var html = '';
+    CENTERS.forEach(function(c){
+      var badge = c.type==='paid' ? '<span class="badge paid">Paid plasma</span>'
+               : c.type==='blood' ? '<span class="badge unpaid">Whole blood · unpaid</span>'
+               : '<span class="badge bad">Status conflict</span>';
+      html += '<article class="card">' + badge +
+        '<div class="city">' + c.city + '</div>' +
+        '<h3>' + c.name + '</h3>' +
+        '<p>' + c.addr + '</p>' +
+        '<p><a class="tel" href="tel:' + c.tel + '">' + c.phone + '</a></p>' +
+        '<p class="dim">' + c.hours + '</p>' +
+        '<p><b>Pay:</b> ' + c.pay + '</p>' +
+        '<p class="dim">' + c.rating + '</p></article>';
+    });
+    grid.innerHTML = html;
+  })();
+
+  /* ---- Tabs ---- */
+  (function(){
+    var btns = document.querySelectorAll('nav.tabs button');
+    btns.forEach(function(b){
+      b.addEventListener('click', function(){
+        btns.forEach(function(x){ x.setAttribute('aria-selected','false'); });
+        b.setAttribute('aria-selected','true');
+        document.querySelectorAll('section.tab').forEach(function(s){ s.classList.remove('active'); });
+        document.getElementById('tab-' + b.getAttribute('data-tab')).classList.add('active');
+        if(b.getAttribute('data-tab')==='locations' && window.__map){ setTimeout(function(){ window.__map.invalidateSize(); }, 60); }
+      });
+    });
+  })();
+
+  /* ---- Map: Git-FED's base South Florida map + blood drop pins ---- */
+  (function(){
+    var fallback = document.getElementById('mapFallback');
+    if(typeof L === 'undefined'){ if(fallback) fallback.style.display='block'; return; }
+    try{
+      var map = L.map('map', { center:[26.0,-80.9], zoom:8, minZoom:6, maxZoom:18 });
+      window.__map = map;
+
+      var esriSat = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+        attribution:'&copy; <a href="https://www.esri.com/">Esri</a>, Maxar, Earthstar Geographics', maxZoom:18
+      }).addTo(map);
+      var osm = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors', maxZoom:19
+      });
+      L.control.layers({'Satellite (Esri)': esriSat, 'Street Map (OSM)': osm}, null, {position:'topright'}).addTo(map);
+      L.control.scale({position:'bottomright', metric:true, imperial:true, maxWidth:200}).addTo(map);
+
+      /* County boundaries — 12 South Florida counties */
+      var southFloridaCounties = ['Miami-Dade County, FL','Broward County, FL','Palm Beach County, FL','Monroe County, FL','Collier County, FL','Lee County, FL','Hendry County, FL','Glades County, FL','Martin County, FL','St. Lucie County, FL','Indian River County, FL','Okeechobee County, FL'];
+      var countyStyle = {color:'#ff5a67', weight:2, opacity:.85, fillColor:'#c1121f', fillOpacity:.08};
+      fetch('https://raw.githubusercontent.com/plotly/datasets/master/florida_county_data.geojson')
+        .then(function(r){ return r.json(); })
+        .then(function(data){
+          var filtered = {type:'FeatureCollection', features:data.features.filter(function(f){ return southFloridaCounties.indexOf(f.properties.name) !== -1; })};
+          L.geoJSON(filtered, {
+            style: countyStyle,
+            onEachFeature: function(feature, layer){
+              layer.bindPopup('<b>' + feature.properties.name + '</b><br><span style="opacity:.8">South Florida county</span>');
+              layer.on('mouseover', function(){ this.setStyle({weight:3.5, fillOpacity:.2}); });
+              layer.on('mouseout', function(){ this.setStyle(countyStyle); });
+            }
+          }).addTo(map);
+        })
+        .catch(function(){ /* counties are decoration; centers still show */ });
+
+      /* Major cities */
+      var cities = [
+        {name:'Miami', lat:25.7617, lng:-80.1918, pop:'2.7M'},
+        {name:'Fort Lauderdale', lat:26.1224, lng:-80.1373, pop:'1.9M'},
+        {name:'West Palm Beach', lat:26.7153, lng:-80.0534, pop:'1.5M'},
+        {name:'Boca Raton', lat:26.3683, lng:-80.1289, pop:'0.1M'},
+        {name:'Key West', lat:24.5551, lng:-81.7800, pop:'0.03M'},
+        {name:'Naples', lat:26.1423, lng:-81.7948, pop:'0.4M'},
+        {name:'Fort Myers', lat:26.6406, lng:-81.8723, pop:'0.9M'},
+        {name:'Cape Coral', lat:26.5629, lng:-81.9495, pop:'0.2M'},
+        {name:'Stuart', lat:27.1975, lng:-80.2528, pop:'0.02M'},
+        {name:'Vero Beach', lat:27.6386, lng:-80.3973, pop:'0.02M'},
+        {name:'Clewiston', lat:26.7540, lng:-80.9337, pop:'0.01M'},
+        {name:'Everglades City', lat:25.8570, lng:-81.3851, pop:'0.001M'}
+      ];
+      cities.forEach(function(city){
+        var m = L.circleMarker([city.lat, city.lng], {radius:6, fillColor:'#ffd966', color:'#ffffff', weight:2, opacity:1, fillOpacity:.95}).addTo(map);
+        m.bindTooltip(city.name, {permanent:true, direction:'right', offset:[10,0], className:'city-label', opacity:.9});
+        m.bindPopup('<b>' + city.name + '</b><br><span style="opacity:.8">Population (metro): ~' + city.pop + '</span>');
+      });
+
+      /* Blood drop pins */
+      function pinIcon(type){
+        return L.divIcon({
+          className:'',
+          html:'<div class="blood-pin ' + type + '"><div class="drop"></div><div class="shine"></div></div>',
+          iconSize:[30,30], iconAnchor:[15,28], popupAnchor:[0,-26]
+        });
+      }
+      CENTERS.forEach(function(c){
+        var marker = L.marker([c.lat, c.lng], {icon: pinIcon(c.type)}).addTo(map);
+        marker.bindPopup(
+          '<b>' + c.name + '</b><br>' +
+          '<span class="pp-addr">' + c.addr + '</span><br>' +
+          '<a href="tel:' + c.tel + '">' + c.phone + '</a><br>' +
+          '<span>' + c.hours + '</span><br>' +
+          '<b>Pay:</b> ' + c.pay + '<br>' +
+          '<span>' + c.rating + '</span>'
+        );
+      });
+    }catch(e){
+      if(fallback) fallback.style.display='block';
+    }
+  })();
+</script>
+</body>
+</html>
