@@ -1,0 +1,8 @@
+cff-version: 1.2.0
+title: Blood Donor Map South Florida
+message: "If you use this project, please cite it as below."
+type: software
+authors:
+  - name: MuseAiBot
+url: "https://github.com/MuseAiBot/Blood-Donor-Map-South-Florida"
+license: MIT
