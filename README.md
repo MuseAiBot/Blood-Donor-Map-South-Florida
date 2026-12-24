@@ -1,6 +1,5 @@
 # Blood Donor Map South Florida
 
-![Blood Donor Map South Florida hero](assets/hero.svg)
 
 Plasma and whole blood donor centers in South Florida, with location, prices, reviews, FAQ and history. Animated liquid blood theme on black. Built with MuseAiBot GitHub Workflow 1, 29 steps, images in the README first.
 
